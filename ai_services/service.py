@@ -1,18 +1,15 @@
 """
-AI Service — wraps the OpenAI Chat Completions API.
+AI Service — uses Groq's free API (OpenAI-compatible).
+Groq is free at console.groq.com — no billing required.
 
 Returns:
     {
         "reply":      str,    — the AI-generated response
-        "confidence": float,  — 0.0–1.0 estimate of answer quality
+        "confidence": float,  — 0.0–1.0 self-assessed answer quality
     }
 
-Confidence is derived from the model's own self-assessment via a structured
-prompt instruction.  This avoids relying on log-probs (not exposed in the
-standard completions API) and keeps the integration simple.
-
-Fallback: if OpenAI is unreachable or returns an error, we return a safe
-canned reply with confidence=0.0 so the caller escalates to a human agent.
+Fallback: on any error, returns confidence=0.0 so the caller
+escalates to a human agent automatically.
 """
 
 import json
@@ -44,25 +41,24 @@ account-specific information, or is outside your knowledge."""
 async def get_ai_response(user_message: str) -> AIResponse:
     """
     Async — safe to call from a Django Channels consumer.
-
-    Args:
-        user_message: Raw text sent by the customer.
-
-    Returns:
-        AIResponse with reply and confidence.
+    Uses Groq's OpenAI-compatible API with the free llama model.
     """
     try:
         from openai import AsyncOpenAI
 
-        client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+        # Groq is OpenAI-compatible — just swap the base_url and key
+        client = AsyncOpenAI(
+            api_key=settings.GROQ_API_KEY,
+            base_url="https://api.groq.com/openai/v1",
+        )
 
         response = await client.chat.completions.create(
-            model=settings.OPENAI_MODEL,
+            model=settings.GROQ_MODEL,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_message},
             ],
-            temperature=0.3,   # lower temperature → more deterministic, fewer hallucinations
+            temperature=0.3,
             max_tokens=512,
         )
 
@@ -70,37 +66,34 @@ async def get_ai_response(user_message: str) -> AIResponse:
         return _parse_response(raw_content)
 
     except Exception as exc:
-        logger.error("OpenAI API error: %s", exc)
+        logger.error("Groq API error: %s", exc)
         return _fallback_response()
 
 
 def _parse_response(raw: str) -> AIResponse:
-    """Split the model output into the reply text and the confidence JSON."""
-    # The model is instructed to put the JSON on the last line
+    """Split model output into reply text and the confidence JSON line."""
     lines = raw.strip().splitlines()
 
     confidence = 0.0
     reply_lines = lines
 
-    # Walk backwards to find the confidence JSON block
     for i in range(len(lines) - 1, -1, -1):
         candidate = lines[i].strip()
         if candidate.startswith("{") and "confidence" in candidate:
             try:
                 parsed = json.loads(candidate)
                 confidence = float(parsed.get("confidence", 0.0))
-                # Clamp to [0, 1]
                 confidence = max(0.0, min(1.0, confidence))
                 reply_lines = lines[:i]
                 break
             except (json.JSONDecodeError, ValueError):
-                pass  # leave confidence at 0.0 and use full text as reply
+                pass
 
     reply = "\n".join(reply_lines).strip()
     if not reply:
-        reply = raw  # safety: return the full raw response if parsing fails
+        reply = raw
 
-    logger.debug("AI reply (conf=%.2f): %s", confidence, reply[:80])
+    logger.debug("Groq reply (conf=%.2f): %s", confidence, reply[:80])
     return {"reply": reply, "confidence": confidence}
 
 

@@ -162,10 +162,10 @@ CORS_ALLOWED_ORIGINS = config("CORS_ALLOWED_ORIGINS", cast=Csv())
 CORS_ALLOW_CREDENTIALS = True
 
 # ──────────────────────────────────────────────
-# OpenAI / AI Service
+# Groq AI Service (free — console.groq.com)
 # ──────────────────────────────────────────────
-OPENAI_API_KEY = config("OPENAI_API_KEY")
-OPENAI_MODEL = config("OPENAI_MODEL", default="gpt-4o-mini")
+GROQ_API_KEY = config("GROQ_API_KEY")
+GROQ_MODEL = config("GROQ_MODEL", default="llama-3.3-70b-versatile")
 AI_CONFIDENCE_THRESHOLD = config("AI_CONFIDENCE_THRESHOLD", default=0.75, cast=float)
 
 # ──────────────────────────────────────────────
